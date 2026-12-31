@@ -246,7 +246,7 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
             drawImage(img, dstOffset = IntOffset(o.x.toInt(), o.y.toInt()), dstSize = IntSize(s.x.toInt(), s.y.toInt()))
             if (tab != 0) return@Canvas
             val pts = (0..3).map { Offset(o.x + e.quad[it * 2] * s.x, o.y + e.quad[it * 2 + 1] * s.y) }
-            val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+            val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; this.close() }
             drawPath(path, Purple, style = Stroke(3.dp.toPx()))
             pts.forEach { drawCircle(Purple, 11.dp.toPx(), it); drawCircle(androidx.compose.ui.graphics.Color.White, 7.dp.toPx(), it) }
             if (active >= 0) {

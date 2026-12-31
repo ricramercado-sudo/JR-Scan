@@ -11,7 +11,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -206,7 +209,12 @@ fun App() {
         Confirm("¿Eliminar ${d.name}?", { toDelete = null }) { deleteDoc(c, d); docs = loadDocs(c) }
     }
     if (clear) Confirm("¿Quitar todas las páginas?", { clear = false }) { update(emptyList()); tray = false }
-    busy?.let { AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text(it) }, text = { LinearProgressIndicator() }) }
+    busy?.let { AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text(it) }, text = {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Mascot(Modifier.size(110.dp))
+            LinearProgressIndicator(Modifier.padding(top = 12.dp))
+        }
+    }) }
 }
 
 @Composable
@@ -217,21 +225,50 @@ fun Confirm(title: String, close: () -> Unit, yes: () -> Unit) = AlertDialog(
     dismissButton = { TextButton(close) { Text("Cancelar") } }
 )
 
-/* Mascota: un escáner con ojitos, dibujado por código. */
+/* Mascota: flota, parpadea, escanea y salta al tocarla. */
 @Composable
-fun Mascot(modifier: Modifier) = Canvas(modifier) {
-    val u = size.width / 100
-    fun o(x: Float, y: Float) = Offset(x * u, y * u)
-    drawCircle(Lavender, 46 * u, o(50f, 52f))
-    rotate(-18f, o(16f, 46f)) {
-        drawRoundRect(Color(0xFFA978FA), o(16f, 32f), Size(68 * u, 13 * u), CornerRadius(7 * u))
+fun Mascot(modifier: Modifier) {
+    val loop = rememberInfiniteTransition(label = "mascota")
+    val float by loop.animateFloat(-2.5f, 2.5f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "flotar")
+    val scan by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "luz")
+    val blink by loop.animateFloat(1f, 1f, infiniteRepeatable(keyframes {
+        durationMillis = 3500
+        1f at 3200
+        0.1f at 3320
+        1f at 3440
+    }), label = "parpadeo")
+    val jump = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var happy by remember { mutableStateOf(false) }
+
+    Canvas(modifier.pointerInput(Unit) {
+        detectTapGestures {
+            scope.launch {
+                happy = true
+                jump.animateTo(-12f, tween(170))
+                jump.animateTo(0f, spring(dampingRatio = Spring.DampingRatioHighBouncy))
+                happy = false
+            }
+        }
+    }) {
+        val u = size.width / 100
+        val dy = float + jump.value
+        fun o(x: Float, y: Float) = Offset(x * u, (y + dy) * u)
+        drawCircle(Lavender, 46 * u, Offset(50 * u, 52 * u))
+        rotate(-18f, o(16f, 46f)) {
+            drawRoundRect(Color(0xFFA978FA), o(16f, 32f), Size(68 * u, 13 * u), CornerRadius(7 * u))
+        }
+        drawRoundRect(Color(0xFFE879F9), o(21f, 45f), Size(58 * u, 8 * u), CornerRadius(3 * u))
+        drawRoundRect(Color.White.copy(alpha = 0.85f), o(22f + scan * 44f, 45f), Size(12 * u, 5 * u), CornerRadius(3 * u))
+        drawRoundRect(Purple, o(14f, 50f), Size(72 * u, 34 * u), CornerRadius(12 * u))
+        for (x in listOf(36f, 64f)) {
+            drawOval(Color.White, o(x - 8f, 64f - 8f * blink), Size(16 * u, 16 * u * blink))
+            if (blink > 0.5f) {
+                drawCircle(Ink, 4 * u, o(x, 65f))
+                drawCircle(Color.White, 1.5f * u, o(x + 1.5f, 63.5f))
+            }
+        }
+        if (happy) drawArc(Color.White, 0f, 180f, true, o(41f, 68f), Size(18 * u, 14 * u))
+        else drawArc(Color.White, 20f, 140f, false, o(43f, 68f), Size(14 * u, 9 * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
     }
-    drawRoundRect(Color(0xFFE879F9), o(21f, 45f), Size(58 * u, 8 * u), CornerRadius(3 * u))
-    drawRoundRect(Purple, o(14f, 50f), Size(72 * u, 34 * u), CornerRadius(12 * u))
-    for (x in listOf(36f, 64f)) {
-        drawCircle(Color.White, 8 * u, o(x, 64f))
-        drawCircle(Ink, 4 * u, o(x, 65f))
-        drawCircle(Color.White, 1.5f * u, o(x + 1.5f, 63.5f))
-    }
-    drawArc(Color.White, 20f, 140f, false, o(43f, 68f), Size(14 * u, 9 * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
 }
