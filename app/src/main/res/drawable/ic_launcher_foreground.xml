@@ -3,10 +3,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Escáner minimalista estilo ICONO APP.svg -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M38,30h24l10,10v38c0,2.2 -1.8,4 -4,4H38c-2.2,0 -4,-1.8 -4,-4V34c0,-2.2 1.8,-4 4,-4zM60,34v8h8L60,34z" />
+        android:pathData="M28,53 L64,31 C67,29.2 71,30.2 72.5,33.2 L29.5,58 C27.2,57 26.2,54.5 28,53 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,57 L71,57 L74,61 L31,61 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,63 L79,63 L79,71 C79,74.3 76.3,77 73,77 L35,77 C31.7,77 29,74.3 29,71 Z" />
     <path
         android:fillColor="#7C3AED"
-        android:pathData="M42,54h24v3.5H42zM42,62h16v3.5H42z" />
+        android:pathData="M61,68.5 L66,68.5 C67.1,68.5 68,69.4 68,70.5 C68,71.6 67.1,72.5 66,72.5 L61,72.5 C59.9,72.5 59,71.6 59,70.5 C59,69.4 59.9,68.5 61,68.5 Z" />
+    <path
+        android:fillColor="#7C3AED"
+        android:pathData="M73,70.5 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
 </vector>

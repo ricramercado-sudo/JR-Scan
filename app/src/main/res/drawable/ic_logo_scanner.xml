@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="140dp"
+    android:height="120dp"
+    android:viewportWidth="140"
+    android:viewportHeight="120">
+    <!-- Tapa superior del escáner -->
+    <path android:pathData="M18,52 L98,10 C104,7 111,9 115,15 L22,63 C16,60 14,55 18,52 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="18" android:startY="10" android:endX="115" android:endY="63" android:type="linear">
+                <item android:offset="0.0" android:color="#7C3AED"/>
+                <item android:offset="1.0" android:color="#C084FC"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Cristal / luz interior -->
+    <path android:pathData="M28,60 L114,60 L122,70 L20,70 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="20" android:startY="65" android:endX="122" android:endY="65" android:type="linear">
+                <item android:offset="0.0" android:color="#9333EA"/>
+                <item android:offset="0.5" android:color="#E879F9"/>
+                <item android:offset="1.0" android:color="#7C3AED"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Base del escáner -->
+    <path android:pathData="M18,74 L122,74 L122,92 C122,99.7 115.7,106 108,106 L32,106 C24.3,106 18,99.7 18,92 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="18" android:startY="74" android:endX="122" android:endY="106" android:type="linear">
+                <item android:offset="0.0" android:color="#7C3AED"/>
+                <item android:offset="1.0" android:color="#6D28D9"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Botones de la base -->
+    <path android:fillColor="#FFFFFF" android:pathData="M82,86 L94,86 C96.2,86 98,87.8 98,90 C98,92.2 96.2,94 94,94 L82,94 C79.8,94 78,92.2 78,90 C78,87.8 79.8,86 82,86 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M108,90 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"/>
+</vector>
