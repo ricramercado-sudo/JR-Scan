@@ -43,7 +43,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.ui:ui-text-googlefonts:1.6.8")
+    implementation("androidx.compose.ui:ui-text-google-fonts")
     // Motor oficial Google ML Kit Document Scanner
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
 }
