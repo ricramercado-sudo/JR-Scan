@@ -107,8 +107,8 @@ fun App() {
             Text("Toca una página para editarla", fontSize = 13.sp, color = Color.Gray)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${pages.size} páginas", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                TextButton({ tray = false }) { Text("Inicio") }
-                TextButton({ clear = true }) { Text("Vaciar") }
+                SoftText({ tray = false }) { Text("Inicio") }
+                SoftText({ clear = true }) { Text("Vaciar") }
             }
             LazyVerticalGrid(
                 GridCells.Adaptive(150.dp), Modifier.weight(1f),
@@ -136,7 +136,7 @@ fun App() {
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Agregar") }
+                SoftOutline({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Agregar") }
                 Button({ askName() }, Modifier.weight(1f).height(52.dp)) { Text("Crear PDF") }
             }
         } else LazyColumn(
@@ -156,7 +156,7 @@ fun App() {
                         Image(painterResource(R.drawable.ic_scan), null, Modifier.size(20.dp))
                         Text("  Importar imágenes")
                     }
-                    if (pages.isNotEmpty()) TextButton({ tray = true }) { Text("Continuar lote (${pages.size} páginas)") }
+                    if (pages.isNotEmpty()) SoftText({ tray = true }) { Text("Continuar lote (${pages.size} páginas)") }
                 }
             }
             if (docs.isNotEmpty()) item { Text("Escaneos recientes", Modifier.fillMaxWidth().padding(top = 16.dp), fontWeight = FontWeight.SemiBold) }
@@ -202,7 +202,7 @@ fun App() {
                     }
                 }) { Text("Guardar") }
             },
-            dismissButton = { TextButton({ name = null }) { Text("Cancelar") } }
+            dismissButton = { SoftText({ name = null }) { Text("Cancelar") } }
         )
     }
     toDelete?.let { d ->
@@ -221,8 +221,8 @@ fun App() {
 fun Confirm(title: String, close: () -> Unit, yes: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text(title) },
-    confirmButton = { TextButton({ yes(); close() }) { Text("Sí, quitar") } },
-    dismissButton = { TextButton(close) { Text("Cancelar") } }
+    confirmButton = { SoftText({ yes(); close() }) { Text("Sí, quitar") } },
+    dismissButton = { SoftText(close) { Text("Cancelar") } }
 )
 
 /* Mascota: flota, parpadea, escanea y salta al tocarla. */
@@ -258,7 +258,7 @@ fun Mascot(modifier: Modifier) {
         rotate(-18f, o(16f, 46f)) {
             drawRoundRect(Color(0xFFA978FA), o(16f, 32f), Size(68 * u, 13 * u), CornerRadius(7 * u))
         }
-        drawRoundRect(Color(0xFFE879F9), o(21f, 45f), Size(58 * u, 8 * u), CornerRadius(3 * u))
+        drawRoundRect(Accent, o(21f, 45f), Size(58 * u, 8 * u), CornerRadius(3 * u))
         drawRoundRect(Color.White.copy(alpha = 0.85f), o(22f + scan * 44f, 45f), Size(12 * u, 5 * u), CornerRadius(3 * u))
         drawRoundRect(Purple, o(14f, 50f), Size(72 * u, 34 * u), CornerRadius(12 * u))
         for (x in listOf(36f, 64f)) {

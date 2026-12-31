@@ -5,6 +5,11 @@ import android.graphics.Canvas as Pixels
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -203,6 +208,9 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
     var e by remember { mutableStateOf(readEdit(file)) }
     var tab by remember { mutableStateOf(0) }
     var active by remember { mutableStateOf(-1) }
+    var last by remember { mutableStateOf(0) }
+    val haptic = LocalHapticFeedback.current
+    val pop by animateFloatAsState(if (active >= 0) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 500f), label = "lupa")
     val base by produceState<Bitmap?>(null) { value = withContext(Dispatchers.IO) { runCatching { load(file, 1400) }.getOrNull() } }
     // Al recortar, mover una esquina no debe recargar la imagen: eso cortaba el arrastre.
     val look = if (tab == 0) Edit(turns = e.turns) else e
@@ -214,9 +222,9 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Fondo).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(close) { Text("✕") }
+            SoftText(close) { Text("✕") }
             Spacer(Modifier.weight(1f))
-            TextButton({ e = Edit() }) { Text("Restaurar") }
+            SoftText({ e = Edit() }) { Text("Restaurar") }
             Button({
                 if (convex(e.quad)) { writeEdit(file, e); close() }
                 else Toast.makeText(c, "Las esquinas están cruzadas", Toast.LENGTH_SHORT).show()
@@ -229,6 +237,8 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
                 onDragStart = { p ->
                     val (o, s) = fit(size.width.toFloat(), size.height.toFloat(), bmp, 28.dp.toPx())
                     active = (0..3).minBy { (Offset(o.x + e.quad[it * 2] * s.x, o.y + e.quad[it * 2 + 1] * s.y) - p).getDistance() }
+                    last = active
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 onDragEnd = { active = -1 },
                 onDragCancel = { active = -1 }
@@ -250,19 +260,37 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
             val pts = (0..3).map { Offset(o.x + e.quad[it * 2] * s.x, o.y + e.quad[it * 2 + 1] * s.y) }
             val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; this.close() }
             drawPath(path, Purple, style = Stroke(3.dp.toPx()))
-            pts.forEach { drawCircle(Purple, 11.dp.toPx(), it); drawCircle(androidx.compose.ui.graphics.Color.White, 7.dp.toPx(), it) }
-            if (active >= 0) {
-                val r = 60.dp.toPx()
-                val center = Offset(if (pts[active].x < size.width / 2) size.width - r else r, r)
+            pts.forEachIndexed { i, p ->
+                drawCircle(if (i == active) Accent else Purple, 11.dp.toPx(), p)
+                drawCircle(androidx.compose.ui.graphics.Color.White, 7.dp.toPx(), p)
+            }
+            if (pop > 0.01f) {
+                val white = androidx.compose.ui.graphics.Color.White
+                val full = 60.dp.toPx()
+                val r = full * pop
+                val point = pts[last]
+                val center = Offset(if (point.x < size.width / 2) size.width - full else full, full)
                 val lens = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
                 val zoom = 2.5f
-                val at = center - (pts[active] - o) * zoom
+                val at = center - (point - o) * zoom
+                drawCircle(
+                    Brush.radialGradient(
+                        0.75f to Ink.copy(alpha = 0.3f), 1f to Ink.copy(alpha = 0f),
+                        center = center, radius = r * 1.25f
+                    ), r * 1.25f, center
+                )
                 clipPath(lens) {
-                    drawRect(androidx.compose.ui.graphics.Color.White)
+                    drawRect(white)
                     drawImage(img, dstOffset = IntOffset(at.x.toInt(), at.y.toInt()), dstSize = IntSize((s.x * zoom).toInt(), (s.y * zoom).toInt()))
                 }
-                drawPath(lens, Purple, style = Stroke(3.dp.toPx()))
-                drawCircle(Purple, 4.dp.toPx(), center)
+                drawCircle(Brush.sweepGradient(listOf(Purple, Accent, Purple), center), r, center, style = Stroke(5.dp.toPx()))
+                drawCircle(white.copy(alpha = 0.8f), (r - 4.dp.toPx()).coerceAtLeast(0f), center, style = Stroke(1.5.dp.toPx()))
+                val arm = 16.dp.toPx() * pop
+                val gap = 4.dp.toPx()
+                for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))) {
+                    drawLine(white, center + d * gap, center + d * arm, 3.dp.toPx())
+                    drawLine(Purple, center + d * gap, center + d * arm, 1.dp.toPx())
+                }
             }
         }
         TabRow(tab, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
@@ -271,17 +299,17 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
         Column(Modifier.fillMaxWidth().height(120.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             when (tab) {
                 0 -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton({
+                    SoftOutline({
                         val found = base?.let { detect(turn(it, e.turns)) }
                         if (found != null && convex(found)) e = e.copy(quad = found)
                         else Toast.makeText(c, "No encontré bordes claros. Mueve las esquinas.", Toast.LENGTH_SHORT).show()
                     }) { Text("Detectar bordes") }
-                    TextButton({ e = e.copy(quad = FULL) }) { Text("Sin recorte") }
+                    SoftText({ e = e.copy(quad = FULL) }) { Text("Sin recorte") }
                 }
                 1 -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton({ e = e.copy(turns = (e.turns + 3) % 4, quad = FULL) }) { Text("↺ 90°") }
-                        OutlinedButton({ e = e.copy(turns = (e.turns + 1) % 4, quad = FULL) }) { Text("↻ 90°") }
+                        SoftOutline({ e = e.copy(turns = (e.turns + 3) % 4, quad = FULL) }) { Text("↺ 90°") }
+                        SoftOutline({ e = e.copy(turns = (e.turns + 1) % 4, quad = FULL) }) { Text("↻ 90°") }
                     }
                     Text("Enderezar: %.1f°".format(e.angle))
                     Slider(e.angle, { e = e.copy(angle = it) }, valueRange = -15f..15f)
@@ -292,7 +320,7 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
                             FilterChip(e.filter == i, { e = e.copy(filter = i) }, { Text(t) })
                         }
                     }
-                    TextButton({
+                    SoftText({
                         onApplyAll(e.filter)
                         Toast.makeText(c, "Filtro aplicado a todo el lote", Toast.LENGTH_SHORT).show()
                     }) { Text("Aplicar filtro a todas las páginas") }
