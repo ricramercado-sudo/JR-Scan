@@ -28,6 +28,12 @@ fun savePages(c: Context, pages: List<File>) {
     dir(c).listFiles()?.filter { it.name != "orden.txt" && pages.none { p -> it.name.removeSuffix(".edit") == p.name } }?.forEach { it.delete() }
 }
 
+/* Pasa una foto recién tomada al lote, sin recortarla ni recomprimirla. */
+fun addPhoto(c: Context, tmp: File): File? {
+    val out = File(dir(c), UUID.randomUUID().toString())
+    return if (tmp.length() > 0 && tmp.renameTo(out)) out else { tmp.delete(); null }
+}
+
 fun importImage(c: Context, uri: Uri): File? {
     val out = File(dir(c), UUID.randomUUID().toString())
     return try {

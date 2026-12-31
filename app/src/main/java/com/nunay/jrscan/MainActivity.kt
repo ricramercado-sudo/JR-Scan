@@ -25,6 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -63,7 +67,8 @@ fun App() {
     var docs by remember { mutableStateOf(loadDocs(c)) }
     var tray by remember { mutableStateOf(pages.isNotEmpty()) }
     var busy by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf<TextFieldValue?>(null) }
+    var camera by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Doc?>(null) }
     var clear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<File?>(null) }
@@ -72,6 +77,18 @@ fun App() {
     fun toast(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
     fun update(p: List<File>) { pages = p; savePages(c, p) }
 
+    fun suggestName() {
+        val t = "JRScan_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        name = TextFieldValue(t, TextRange(0, t.length))
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) camera = true else toast("Activa el permiso de cámara en los ajustes del celular")
+    }
+    fun openCamera() {
+        if (c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera = true
+        else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
             val added = mutableListOf<File>()
@@ -86,17 +103,22 @@ fun App() {
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) docs = loadDocs(c) else toast("Sin ese permiso no se puede guardar el PDF")
+        if (ok) { docs = loadDocs(c); suggestName() } else toast("Sin ese permiso no se puede guardar el PDF")
     }
     fun askName() {
         if (Build.VERSION.SDK_INT < 29 && c.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
             permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        else name = "JRScan_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        else suggestName()
     }
 
     val open = editing
     if (open != null) {
         Editor(open, { filter -> pages.forEach { writeEdit(it, readEdit(it).copy(filter = filter)) } }) { editing = null; version++ }
+        return
+    }
+
+    if (camera) {
+        CameraScreen(pages, { update(pages + it) }) { camera = false; tray = pages.isNotEmpty() }
         return
     }
 
@@ -136,9 +158,10 @@ fun App() {
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftOutline({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Agregar") }
-                Button({ askName() }, Modifier.weight(1f).height(52.dp)) { Text("Crear PDF") }
+                SoftOutline({ openCamera() }, Modifier.weight(1f).height(52.dp)) { Text("Cámara") }
+                SoftOutline({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Importar") }
             }
+            Button({ askName() }, Modifier.padding(top = 8.dp).fillMaxWidth().height(52.dp)) { Text("Crear PDF") }
         } else LazyColumn(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -150,11 +173,14 @@ fun App() {
                     Image(painterResource(R.drawable.logo_jrscan), "JR Scan", Modifier.size(96.dp, 70.dp))
                     if (docs.isEmpty()) {
                         Mascot(Modifier.padding(top = 24.dp).size(170.dp))
-                        Text("Aún no tienes PDFs.\nElige tus fotos y armamos el primero.", textAlign = TextAlign.Center)
+                        Text("Aún no tienes PDFs.\nEscanea o importa fotos y armamos el primero.", textAlign = TextAlign.Center)
                     }
-                    Button({ picker.launch("image/*") }, Modifier.padding(top = 20.dp).width(248.dp).height(52.dp)) {
+                    Button({ openCamera() }, Modifier.padding(top = 20.dp).width(248.dp).height(52.dp)) {
                         Image(painterResource(R.drawable.ic_scan), null, Modifier.size(20.dp))
-                        Text("  Importar imágenes")
+                        Text("  Escanear con cámara")
+                    }
+                    SoftOutline({ picker.launch("image/*") }, Modifier.padding(top = 10.dp).width(248.dp).height(52.dp)) {
+                        Text("Importar imágenes")
                     }
                     if (pages.isNotEmpty()) SoftText({ tray = true }) { Text("Continuar lote (${pages.size} páginas)") }
                 }
@@ -187,10 +213,21 @@ fun App() {
         AlertDialog(
             onDismissRequest = { name = null },
             title = { Text("Nombre del PDF") },
-            text = { OutlinedTextField(n, { name = it }, singleLine = true) },
+            text = {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(
+                    n, { name = it }, Modifier.focusRequester(focus), singleLine = true,
+                    trailingIcon = {
+                        if (n.text.isNotEmpty()) IconButton({ name = TextFieldValue("") }) {
+                            Icon(painterResource(R.drawable.ic_close), "Borrar nombre", Modifier.size(18.dp), tint = Ink)
+                        }
+                    }
+                )
+            },
             confirmButton = {
                 Button({
-                    val clean = n.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "JRScan" }
+                    val clean = n.text.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "JRScan" }
                     name = null
                     busy = "Creando PDF"
                     scope.launch {

@@ -8,11 +8,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 val Purple = Color(0xFF7030F5)
-val Accent = Color(0xFF14C8B4)
-val AccentSoft = Color(0xFFDDF7F3)
+val Accent = Color(0xFFF28BE3)
+val AccentSoft = Color(0xFFFDEBFA)
+val Crop = Color(0xFFC83AF5)
 val Lavender = Color(0xFFF2EEFC)
 val Ink = Color(0xFF232536)
-val Fondo = Brush.verticalGradient(listOf(Color(0xFFF4F1FD), Color(0xFFFAFAFD), Color(0xFFF2FBFA)))
+val Fondo = Brush.verticalGradient(listOf(Color(0xFFF4F1FD), Color(0xFFFAFAFD), Color(0xFFFDF5FC)))
 
 @Composable
 fun JRScanTheme(content: @Composable () -> Unit) = MaterialTheme(

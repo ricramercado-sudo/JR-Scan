@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -259,9 +261,11 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
             if (tab != 0) return@Canvas
             val pts = (0..3).map { Offset(o.x + e.quad[it * 2] * s.x, o.y + e.quad[it * 2 + 1] * s.y) }
             val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; this.close() }
-            drawPath(path, Purple, style = Stroke(3.dp.toPx()))
+            drawPath(path, androidx.compose.ui.graphics.Color.White, style = Stroke(6.dp.toPx()))
+            drawPath(path, Crop, style = Stroke(3.dp.toPx()))
             pts.forEachIndexed { i, p ->
-                drawCircle(if (i == active) Accent else Purple, 11.dp.toPx(), p)
+                drawCircle(androidx.compose.ui.graphics.Color.White, 13.dp.toPx(), p)
+                drawCircle(if (i == active) Accent else Crop, 11.dp.toPx(), p)
                 drawCircle(androidx.compose.ui.graphics.Color.White, 7.dp.toPx(), p)
             }
             if (pop > 0.01f) {
@@ -269,7 +273,8 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
                 val full = 60.dp.toPx()
                 val r = full * pop
                 val point = pts[last]
-                val center = Offset(if (point.x < size.width / 2) size.width - full else full, full)
+                val edge = full + 8.dp.toPx()
+                val center = Offset(if (point.x < size.width / 2) size.width - edge else edge, edge)
                 val lens = Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, r)) }
                 val zoom = 2.5f
                 val at = center - (point - o) * zoom
@@ -283,8 +288,17 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
                     drawRect(white)
                     drawImage(img, dstOffset = IntOffset(at.x.toInt(), at.y.toInt()), dstSize = IntSize((s.x * zoom).toInt(), (s.y * zoom).toInt()))
                 }
-                drawCircle(Brush.sweepGradient(listOf(Purple, Accent, Purple), center), r, center, style = Stroke(5.dp.toPx()))
-                drawCircle(white.copy(alpha = 0.8f), (r - 4.dp.toPx()).coerceAtLeast(0f), center, style = Stroke(1.5.dp.toPx()))
+                val rim = 10.dp.toPx() * pop
+                // Brillo interior, aro translúcido, filos y reflejos: efecto vidrio.
+                drawCircle(Brush.radialGradient(0.7f to white.copy(alpha = 0f), 1f to white.copy(alpha = 0.45f), center = center, radius = r.coerceAtLeast(1f)), r, center)
+                drawCircle(white.copy(alpha = 0.45f), r, center, style = Stroke(rim))
+                drawCircle(Brush.sweepGradient(listOf(Purple, Accent, Purple), center), r + rim / 2, center, style = Stroke(2.dp.toPx()))
+                drawCircle(white.copy(alpha = 0.9f), (r - rim / 2).coerceAtLeast(0f), center, style = Stroke(1.dp.toPx()))
+                val shine = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                val box = Size(r * 2, r * 2)
+                val corner = center - Offset(r, r)
+                drawArc(white.copy(alpha = 0.95f), 195f, 70f, false, corner, box, style = shine)
+                drawArc(white.copy(alpha = 0.6f), 20f, 35f, false, corner, box, style = shine)
                 val arm = 16.dp.toPx() * pop
                 val gap = 4.dp.toPx()
                 for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f))) {
