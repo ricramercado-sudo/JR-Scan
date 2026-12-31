@@ -104,11 +104,11 @@ fun JRScanApp(activity: Activity) {
             .background(gradientBrush)
             .padding(horizontal = 24.dp)
     ) {
-        Spacer(Modifier.height(44.dp))
+        Spacer(Modifier.height(32.dp))
 
-        // Portada limpia con tu logo oficial completo (logo_jrscan.png) sin texto duplicado debajo
+        // Portada proporcionada: logo más compacto y botón estilizado centrado
         Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Image(
@@ -116,17 +116,17 @@ fun JRScanApp(activity: Activity) {
                 contentDescription = "JR Scan",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .width(210.dp)
-                    .height(168.dp)
+                    .width(150.dp)
+                    .height(120.dp)
             )
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(22.dp))
 
-            // Botón principal con degradado e ícono scan.svg exacto
+            // Botón tipo píldora compacto y centrado
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
+                    .width(248.dp)
+                    .height(52.dp)
                     .clip(RoundedCornerShape(50.dp))
                     .background(
                         Brush.horizontalGradient(
@@ -148,14 +148,14 @@ fun JRScanApp(activity: Activity) {
                     Image(
                         painter = painterResource(R.drawable.ic_scan),
                         contentDescription = null,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = "Escanear documento",
                         fontFamily = InterFont,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         color = Color.White
                     )
                 }
@@ -164,6 +164,7 @@ fun JRScanApp(activity: Activity) {
 
         Spacer(Modifier.height(10.dp))
 
+        // Título alineado a la izquierda para armonizar con la lista
         Text(
             text = "Escaneos recientes",
             fontFamily = InterFont,
