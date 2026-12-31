@@ -1,365 +1,228 @@
 package com.nunay.jrscan
 
-import android.app.Activity
-import android.content.ContentUris
-import android.content.ContentValues
-import android.content.Context
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.nunay.jrscan.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
-data class ScannedPdf(val name: String, val uri: Uri, val date: String)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            JRScanTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    JRScanApp(this)
-                }
-            }
-        }
+        setContent { JRScanTheme { App() } }
     }
 }
 
 @Composable
-fun JRScanApp(activity: Activity) {
-    val context = LocalContext.current
-    var pdfList by remember { mutableStateOf(loadSavedPdfs(context)) }
-    var pendingPdfUri by remember { mutableStateOf<Uri?>(null) }
-    var fileNameInput by remember { mutableStateOf("") }
-    var showRenameDialog by remember { mutableStateOf(false) }
+fun App() {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pages by remember { mutableStateOf(loadPages(c)) }
+    var docs by remember { mutableStateOf(loadDocs(c)) }
+    var tray by remember { mutableStateOf(pages.isNotEmpty()) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf<String?>(null) }
+    var toDelete by remember { mutableStateOf<Doc?>(null) }
+    var clear by remember { mutableStateOf(false) }
 
-    val scannerOptions = remember {
-        GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(true)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .build()
-    }
-    val scanner = remember { GmsDocumentScanning.getClient(scannerOptions) }
+    fun toast(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
+    fun update(p: List<File>) { pages = p; savePages(c, p) }
 
-    val scannerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-            scanResult?.pdf?.let { pdf ->
-                pendingPdfUri = pdf.uri
-                fileNameInput = "JRScan_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())}"
-                showRenameDialog = true
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            val added = mutableListOf<File>()
+            uris.forEachIndexed { i, u ->
+                busy = "Importando ${i + 1} de ${uris.size}"
+                withContext(Dispatchers.IO) { importImage(c, u) }?.let { added.add(it) }
             }
+            update(pages + added)
+            busy = null
+            tray = pages.isNotEmpty()
+            if (added.size < uris.size) toast("No se pudieron leer ${uris.size - added.size} imágenes")
         }
     }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) docs = loadDocs(c) else toast("Sin ese permiso no se puede guardar el PDF")
+    }
+    fun askName() {
+        if (Build.VERSION.SDK_INT < 29 && c.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        else name = "JRScan_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+    }
 
-    val gradientBrush = Brush.linearGradient(
-        colors = listOf(
-            LavenderSoft,
-            MaterialTheme.colorScheme.background,
-            if (MaterialTheme.colorScheme.background == Color(0xFF0F0D15)) Color(0xFF17132A) else IceBlueSoft.copy(alpha = 0.7f)
-        )
-    )
+    BackHandler(tray) { tray = false }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(gradientBrush)
-            .padding(horizontal = 24.dp)
-    ) {
-        Spacer(Modifier.height(32.dp))
-
-        // Portada proporcionada: logo más compacto y botón estilizado centrado
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    Box(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 20.dp)) {
+        if (tray) Column(Modifier.fillMaxSize().padding(vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${pages.size} páginas", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                TextButton({ tray = false }) { Text("Inicio") }
+                TextButton({ clear = true }) { Text("Vaciar") }
+            }
+            LazyVerticalGrid(
+                GridCells.Adaptive(150.dp), Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                itemsIndexed(pages, key = { _, f -> f.name }) { i, f ->
+                    val thumb by produceState<android.graphics.Bitmap?>(null, f) {
+                        value = withContext(Dispatchers.IO) { runCatching { thumbnail(f) }.getOrNull() }
+                    }
+                    fun move(to: Int) = update(pages.toMutableList().apply { add(to, removeAt(i)) })
+                    Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White).padding(8.dp)) {
+                        Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) {
+                            thumb?.let { Image(it.asImageBitmap(), "Página ${i + 1}", Modifier.fillMaxSize()) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}", Modifier.weight(1f).padding(start = 6.dp), fontWeight = FontWeight.Bold)
+                            IconButton({ move(i - 1) }, Modifier.size(36.dp), enabled = i > 0) { Text("◀") }
+                            IconButton({ move(i + 1) }, Modifier.size(36.dp), enabled = i < pages.lastIndex) { Text("▶") }
+                            IconButton({ update(pages - f); if (pages.isEmpty()) tray = false }, Modifier.size(36.dp)) {
+                                Image(painterResource(R.drawable.ic_delete), "Quitar página", Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Agregar") }
+                Button({ askName() }, Modifier.weight(1f).height(52.dp)) { Text("Crear PDF") }
+            }
+        } else LazyColumn(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (docs.isEmpty()) Arrangement.Center else Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 24.dp)
         ) {
-            Image(
-                painter = painterResource(R.drawable.logo_jrscan),
-                contentDescription = "JR Scan",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .width(150.dp)
-                    .height(120.dp)
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            // Botón tipo píldora compacto y centrado
-            Box(
-                modifier = Modifier
-                    .width(248.dp)
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF6A4AEB), Color(0xFF9E62FC))
-                        )
-                    )
-                    .clickable {
-                        scanner.getStartScanIntent(activity)
-                            .addOnSuccessListener { intentSender ->
-                                scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-                            }
-                            .addOnFailureListener {
-                                Toast.makeText(context, "Error al iniciar escáner", Toast.LENGTH_SHORT).show()
-                            }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_scan),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Escanear documento",
-                        fontFamily = InterFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = Color.White
-                    )
+            item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.logo_jrscan), "JR Scan", Modifier.size(96.dp, 70.dp))
+                    if (docs.isEmpty()) {
+                        Mascot(Modifier.padding(top = 24.dp).size(170.dp))
+                        Text("Aún no tienes PDFs.\nElige tus fotos y armamos el primero.", textAlign = TextAlign.Center)
+                    }
+                    Button({ picker.launch("image/*") }, Modifier.padding(top = 20.dp).width(248.dp).height(52.dp)) {
+                        Image(painterResource(R.drawable.ic_scan), null, Modifier.size(20.dp))
+                        Text("  Importar imágenes")
+                    }
+                    if (pages.isNotEmpty()) TextButton({ tray = true }) { Text("Continuar lote (${pages.size} páginas)") }
                 }
             }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Título alineado a la izquierda para armonizar con la lista
-        Text(
-            text = "Escaneos recientes",
-            fontFamily = InterFont,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        if (pdfList.isEmpty()) {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "Aún no tienes PDFs en Documents/JRScan.",
-                    fontFamily = InterFont,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
-            ) {
-                items(pdfList, key = { it.uri.toString() }) { doc ->
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { openPdf(context, doc.uri) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(LavenderSoft),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_pdf),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(doc.name, fontFamily = InterFont, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1)
-                                Text(doc.date, fontFamily = InterFont, fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f))
-                            }
-                            IconButton(onClick = { sharePdf(context, doc.uri) }) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_share),
-                                    contentDescription = "Compartir",
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            IconButton(onClick = {
-                                deletePdf(context, doc.uri)
-                                pdfList = loadSavedPdfs(context)
-                            }) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_delete),
-                                    contentDescription = "Eliminar",
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
+            if (docs.isNotEmpty()) item { Text("Escaneos recientes", Modifier.fillMaxWidth().padding(top = 16.dp), fontWeight = FontWeight.SemiBold) }
+            items(docs, key = { it.uri.toString() }) { d ->
+                fun send(action: String) = try {
+                    val i = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (action == Intent.ACTION_VIEW) c.startActivity(i.setDataAndType(d.uri, "application/pdf"))
+                    else c.startActivity(Intent.createChooser(i.setType("application/pdf").putExtra(Intent.EXTRA_STREAM, d.uri), "Compartir PDF"))
+                } catch (_: Exception) { toast("No hay una app para abrir PDF") }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White)
+                        .clickable { send(Intent.ACTION_VIEW) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(painterResource(R.drawable.ic_pdf), null, Modifier.size(32.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text(d.date, fontSize = 12.sp, color = Color.Gray)
                     }
+                    IconButton({ send(Intent.ACTION_SEND) }) { Image(painterResource(R.drawable.ic_share), "Compartir", Modifier.size(22.dp)) }
+                    IconButton({ toDelete = d }) { Image(painterResource(R.drawable.ic_delete), "Eliminar", Modifier.size(22.dp)) }
                 }
             }
         }
     }
 
-    if (showRenameDialog && pendingPdfUri != null) {
+    name?.let { n ->
         AlertDialog(
-            onDismissRequest = {
-                showRenameDialog = false
-                pendingPdfUri = null
-            },
-            title = { Text("Nombre del archivo", fontFamily = InterFont, fontWeight = FontWeight.SemiBold) },
-            text = {
-                OutlinedTextField(
-                    value = fileNameInput,
-                    onValueChange = { fileNameInput = it },
-                    singleLine = true,
-                    label = { Text("Nombre (sin .pdf)") }
-                )
-            },
+            onDismissRequest = { name = null },
+            title = { Text("Nombre del PDF") },
+            text = { OutlinedTextField(n, { name = it }, singleLine = true) },
             confirmButton = {
-                Button(onClick = {
-                    val clean = fileNameInput.trim().ifEmpty { "JRScan_${System.currentTimeMillis()}" }
-                    pendingPdfUri?.let { uri ->
-                        val saved = savePdfToDocuments(context, uri, "$clean.pdf")
-                        if (saved != null) {
-                            Toast.makeText(context, "Guardado en Documents/JRScan", Toast.LENGTH_SHORT).show()
-                            pdfList = loadSavedPdfs(context)
-                        }
+                Button({
+                    val clean = n.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "JRScan" }
+                    name = null
+                    busy = "Creando PDF"
+                    scope.launch {
+                        val list = pages
+                        val ok = withContext(Dispatchers.IO) { savePdf(c, list, clean) { busy = "Creando PDF: $it de ${list.size}" } }
+                        busy = null
+                        if (ok) { update(emptyList()); tray = false; docs = loadDocs(c); toast("Guardado en Documents/JRScan") }
+                        else toast("No se pudo crear el PDF. Tus páginas siguen aquí.")
                     }
-                    showRenameDialog = false
-                    pendingPdfUri = null
                 }) { Text("Guardar") }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    showRenameDialog = false
-                    pendingPdfUri = null
-                }) { Text("Cancelar") }
-            }
+            dismissButton = { TextButton({ name = null }) { Text("Cancelar") } }
         )
     }
-}
-
-fun savePdfToDocuments(context: Context, sourceUri: Uri, fileName: String): Uri? {
-    return try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOCUMENTS}/JRScan")
-            }
-            val destUri = context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values) ?: return null
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                context.contentResolver.openOutputStream(destUri)?.use { output -> input.copyTo(output) }
-            }
-            destUri
-        } else {
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "JRScan")
-            if (!dir.exists()) dir.mkdirs()
-            val destFile = File(dir, fileName)
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            Uri.fromFile(destFile)
-        }
-    } catch (_: Exception) { null }
-}
-
-fun loadSavedPdfs(context: Context): List<ScannedPdf> {
-    val list = mutableListOf<ScannedPdf>()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val collection = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.DATE_ADDED
-        )
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.MIME_TYPE} = ?"
-        val selectionArgs = arrayOf("%Documents/JRScan%", "application/pdf")
-        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
-        context.contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-            val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                val name = cursor.getString(nameCol)
-                val date = fmt.format(Date(cursor.getLong(dateCol) * 1000L))
-                list.add(ScannedPdf(name, ContentUris.withAppendedId(collection, id), date))
-            }
-        }
+    toDelete?.let { d ->
+        Confirm("¿Eliminar ${d.name}?", { toDelete = null }) { deleteDoc(c, d); docs = loadDocs(c) }
     }
-    return list
+    if (clear) Confirm("¿Quitar todas las páginas?", { clear = false }) { update(emptyList()); tray = false }
+    busy?.let { AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text(it) }, text = { LinearProgressIndicator() }) }
 }
 
-fun openPdf(context: Context, uri: Uri) {
-    try {
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(intent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "No se encontró una app para abrir PDFs", Toast.LENGTH_SHORT).show()
+@Composable
+fun Confirm(title: String, close: () -> Unit, yes: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text(title) },
+    confirmButton = { TextButton({ yes(); close() }) { Text("Sí, quitar") } },
+    dismissButton = { TextButton(close) { Text("Cancelar") } }
+)
+
+/* Mascota: un escáner con ojitos, dibujado por código. */
+@Composable
+fun Mascot(modifier: Modifier) = Canvas(modifier) {
+    val u = size.width / 100
+    fun o(x: Float, y: Float) = Offset(x * u, y * u)
+    drawCircle(Lavender, 46 * u, o(50f, 52f))
+    rotate(-18f, o(16f, 46f)) {
+        drawRoundRect(Color(0xFFA978FA), o(16f, 32f), Size(68 * u, 13 * u), CornerRadius(7 * u))
     }
-}
-
-fun sharePdf(context: Context, uri: Uri) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "application/pdf"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    drawRoundRect(Color(0xFFE879F9), o(21f, 45f), Size(58 * u, 8 * u), CornerRadius(3 * u))
+    drawRoundRect(Purple, o(14f, 50f), Size(72 * u, 34 * u), CornerRadius(12 * u))
+    for (x in listOf(36f, 64f)) {
+        drawCircle(Color.White, 8 * u, o(x, 64f))
+        drawCircle(Ink, 4 * u, o(x, 65f))
+        drawCircle(Color.White, 1.5f * u, o(x + 1.5f, 63.5f))
     }
-    context.startActivity(Intent.createChooser(intent, "Compartir PDF"))
-}
-
-fun deletePdf(context: Context, uri: Uri) {
-    try {
-        context.contentResolver.delete(uri, null, null)
-    } catch (_: Exception) {}
+    drawArc(Color.White, 20f, 140f, false, o(43f, 68f), Size(14 * u, 9 * u), style = Stroke(2.2f * u, cap = StrokeCap.Round))
 }

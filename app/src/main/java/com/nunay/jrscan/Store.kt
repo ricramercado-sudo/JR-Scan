@@ -1,0 +1,187 @@
+package com.nunay.jrscan
+
+import android.content.*
+import android.graphics.*
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import java.io.*
+import java.text.SimpleDateFormat
+import java.util.*
+
+data class Doc(val name: String, val uri: Uri, val date: String, val file: File? = null)
+
+/* Páginas en curso: los originales se guardan intactos y "orden.txt" recuerda el orden. */
+private fun dir(c: Context) = File(c.filesDir, "lote").apply { mkdirs() }
+
+fun loadPages(c: Context): List<File> {
+    val order = File(dir(c), "orden.txt")
+    if (!order.exists()) return emptyList()
+    return order.readLines().map { File(dir(c), it) }.filter { it.exists() }
+}
+
+fun savePages(c: Context, pages: List<File>) {
+    File(dir(c), "orden.txt").writeText(pages.joinToString("\n") { it.name })
+    dir(c).listFiles()?.filter { it.name != "orden.txt" && it !in pages }?.forEach { it.delete() }
+}
+
+fun importImage(c: Context, uri: Uri): File? {
+    val out = File(dir(c), UUID.randomUUID().toString())
+    return try {
+        c.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { i.copyTo(it) } }
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(out.path, o)
+        if (o.outWidth > 0) out else { out.delete(); null }
+    } catch (_: Exception) { out.delete(); null }
+}
+
+private fun orientation(f: File) = try {
+    ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+} catch (_: Exception) { 1 }
+
+fun thumbnail(f: File): Bitmap? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, o)
+    var s = 1
+    while (maxOf(o.outWidth, o.outHeight) / s > 600) s *= 2
+    val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+    val x = ExifInterface(f.path)
+    val m = Matrix().apply {
+        if (x.isFlipped) postScale(-1f, 1f)
+        postRotate(x.rotationDegrees.toFloat())
+    }
+    return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+}
+
+/* Número de canales de un JPEG (1 gris, 3 color); 0 si no es JPEG. */
+private fun channels(d: ByteArray): Int {
+    fun u(i: Int) = d[i].toInt() and 255
+    if (d.size < 4 || u(0) != 0xFF || u(1) != 0xD8) return 0
+    var i = 2
+    while (i + 9 < d.size && u(i) == 0xFF) {
+        if (u(i + 1) in 0xC0..0xC2) return u(i + 9)
+        i += 2 + u(i + 2) * 256 + u(i + 3)
+    }
+    return 0
+}
+
+private class Page(val jpg: ByteArray, val w: Int, val h: Int, val gray: Boolean, val rot: Int)
+
+private fun prepare(f: File): Page {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(f.path, o)
+    val rot = orientation(f)
+    if (o.outMimeType == "image/jpeg" && rot in listOf(0, 1, 3, 6, 8)) {
+        val d = f.readBytes()
+        val n = channels(d)
+        if (n == 1 || n == 3) return Page(d, o.outWidth, o.outHeight, n == 1, rot)
+    }
+    var s = 1
+    while (maxOf(o.outWidth, o.outHeight) / s > 5000) s *= 2
+    var b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })!!
+    val x = ExifInterface(f.path)
+    val m = Matrix().apply {
+        if (x.isFlipped) postScale(-1f, 1f)
+        postRotate(x.rotationDegrees.toFloat())
+    }
+    b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+    val flat = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+    Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(b, 0f, 0f, null) }
+    val bytes = ByteArrayOutputStream().also { flat.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+    return Page(bytes.toByteArray(), flat.width, flat.height, false, 1)
+}
+
+/* PDF mínimo: cada JPEG entra tal cual, sin recomprimir. */
+private fun writePdf(pages: List<File>, out: OutputStream, progress: (Int) -> Unit) {
+    var pos = 0L
+    val offsets = TreeMap<Int, Long>()
+    fun put(b: ByteArray) { out.write(b); pos += b.size }
+    fun text(s: String) = put(s.toByteArray(Charsets.US_ASCII))
+    fun obj(n: Int, dict: String, stream: ByteArray? = null) {
+        offsets[n] = pos
+        text("$n 0 obj\n$dict\n")
+        if (stream != null) { text("stream\n"); put(stream); text("\nendstream\n") }
+        text("endobj\n")
+    }
+    text("%PDF-1.4\n")
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
+    obj(2, "<< /Type /Pages /Count ${pages.size} /Kids [${pages.indices.joinToString(" ") { "${3 + it * 3} 0 R" }}] >>")
+    pages.forEachIndexed { i, f ->
+        val p = prepare(f)
+        val turned = p.rot == 6 || p.rot == 8
+        val w = 595
+        val h = if (turned) 595L * p.w / p.h else 595L * p.h / p.w
+        val cm = when (p.rot) {
+            3 -> "-$w 0 0 -$h $w $h"
+            6 -> "0 -$h $w 0 0 $h"
+            8 -> "0 $h -$w 0 $w 0"
+            else -> "$w 0 0 $h 0 0"
+        }
+        val n = 3 + i * 3
+        val draw = "q $cm cm /I Do Q".toByteArray()
+        obj(n, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $w $h] /Contents ${n + 1} 0 R /Resources << /XObject << /I ${n + 2} 0 R >> >> >>")
+        obj(n + 1, "<< /Length ${draw.size} >>", draw)
+        obj(n + 2, "<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /${if (p.gray) "DeviceGray" else "DeviceRGB"} /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.size} >>", p.jpg)
+        progress(i + 1)
+    }
+    val xref = pos
+    text("xref\n0 ${offsets.size + 1}\n0000000000 65535 f \n")
+    offsets.values.forEach { text(String.format(Locale.US, "%010d 00000 n \n", it)) }
+    text("trailer\n<< /Size ${offsets.size + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF")
+}
+
+private fun legacyDir() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "JRScan")
+
+fun savePdf(c: Context, pages: List<File>, name: String, progress: (Int) -> Unit): Boolean {
+    val tmp = File(c.cacheDir, "tmp.pdf")
+    var dest: Uri? = null
+    return try {
+        tmp.outputStream().buffered().use { writePdf(pages, it, progress) }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val v = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.pdf")
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/JRScan")
+            }
+            dest = c.contentResolver.insert(MediaStore.Files.getContentUri("external"), v)!!
+            c.contentResolver.openOutputStream(dest!!)!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+        } else {
+            val d = legacyDir().apply { mkdirs() }
+            var f = File(d, "$name.pdf")
+            var i = 1
+            while (f.exists()) f = File(d, "$name (${i++}).pdf")
+            tmp.copyTo(f)
+        }
+        true
+    } catch (_: Throwable) {
+        dest?.let { c.contentResolver.delete(it, null, null) }
+        false
+    } finally { tmp.delete() }
+}
+
+fun loadDocs(c: Context): List<Doc> = try {
+    val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+    if (Build.VERSION.SDK_INT >= 29) {
+        val col = MediaStore.Files.getContentUri("external")
+        val list = mutableListOf<Doc>()
+        c.contentResolver.query(
+            col, arrayOf("_id", "_display_name", "date_added"),
+            "relative_path LIKE ? AND mime_type = ?", arrayOf("Documents/JRScan%", "application/pdf"),
+            "date_added DESC"
+        )?.use {
+            while (it.moveToNext()) list.add(Doc(it.getString(1), ContentUris.withAppendedId(col, it.getLong(0)), fmt.format(Date(it.getLong(2) * 1000))))
+        }
+        list
+    } else {
+        legacyDir().listFiles()?.filter { it.extension == "pdf" }?.sortedByDescending { it.lastModified() }
+            ?.map { Doc(it.name, FileProvider.getUriForFile(c, "${c.packageName}.files", it), fmt.format(Date(it.lastModified())), it) }
+            ?: emptyList()
+    }
+} catch (_: Exception) { emptyList() }
+
+fun deleteDoc(c: Context, d: Doc) {
+    try { if (d.file != null) d.file.delete() else c.contentResolver.delete(d.uri, null, null) } catch (_: Exception) {}
+}

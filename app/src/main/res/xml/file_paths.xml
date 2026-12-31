@@ -1,4 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <cache-path name="camera_cache" path="." />
-</paths>
+<paths><external-path name="docs" path="Documents/JRScan/" /></paths>
