@@ -63,6 +63,8 @@ fun App() {
     var name by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<Doc?>(null) }
     var clear by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<File?>(null) }
+    var version by remember { mutableStateOf(0) }
 
     fun toast(s: String) = Toast.makeText(c, s, Toast.LENGTH_LONG).show()
     fun update(p: List<File>) { pages = p; savePages(c, p) }
@@ -89,10 +91,17 @@ fun App() {
         else name = "JRScan_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
     }
 
+    val open = editing
+    if (open != null) {
+        Editor(open, { filter -> pages.forEach { writeEdit(it, readEdit(it).copy(filter = filter)) } }) { editing = null; version++ }
+        return
+    }
+
     BackHandler(tray) { tray = false }
 
     Box(Modifier.fillMaxSize().background(Fondo).padding(horizontal = 20.dp)) {
         if (tray) Column(Modifier.fillMaxSize().padding(vertical = 16.dp)) {
+            Text("Toca una página para editarla", fontSize = 13.sp, color = Color.Gray)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${pages.size} páginas", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 TextButton({ tray = false }) { Text("Inicio") }
@@ -104,12 +113,12 @@ fun App() {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(pages, key = { _, f -> f.name }) { i, f ->
-                    val thumb by produceState<android.graphics.Bitmap?>(null, f) {
+                    val thumb by produceState<android.graphics.Bitmap?>(null, f, version) {
                         value = withContext(Dispatchers.IO) { runCatching { thumbnail(f) }.getOrNull() }
                     }
                     fun move(to: Int) = update(pages.toMutableList().apply { add(to, removeAt(i)) })
                     Column(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White).padding(8.dp)) {
-                        Box(Modifier.fillMaxWidth().height(180.dp), Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().height(180.dp).clickable { editing = f }, Alignment.Center) {
                             thumb?.let { Image(it.asImageBitmap(), "Página ${i + 1}", Modifier.fillMaxSize()) }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -25,7 +25,7 @@ fun loadPages(c: Context): List<File> {
 
 fun savePages(c: Context, pages: List<File>) {
     File(dir(c), "orden.txt").writeText(pages.joinToString("\n") { it.name })
-    dir(c).listFiles()?.filter { it.name != "orden.txt" && it !in pages }?.forEach { it.delete() }
+    dir(c).listFiles()?.filter { it.name != "orden.txt" && pages.none { p -> it.name.removeSuffix(".edit") == p.name } }?.forEach { it.delete() }
 }
 
 fun importImage(c: Context, uri: Uri): File? {
@@ -42,19 +42,7 @@ private fun orientation(f: File) = try {
     ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
 } catch (_: Exception) { 1 }
 
-fun thumbnail(f: File): Bitmap? {
-    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(f.path, o)
-    var s = 1
-    while (maxOf(o.outWidth, o.outHeight) / s > 600) s *= 2
-    val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
-    val x = ExifInterface(f.path)
-    val m = Matrix().apply {
-        if (x.isFlipped) postScale(-1f, 1f)
-        postRotate(x.rotationDegrees.toFloat())
-    }
-    return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
-}
+fun thumbnail(f: File): Bitmap = render(load(f, 600), readEdit(f))
 
 /* Número de canales de un JPEG (1 gris, 3 color); 0 si no es JPEG. */
 private fun channels(d: ByteArray): Int {
@@ -74,24 +62,15 @@ private fun prepare(f: File): Page {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
     val rot = orientation(f)
-    if (o.outMimeType == "image/jpeg" && rot in listOf(0, 1, 3, 6, 8)) {
+    val edit = readEdit(f)
+    if (edit == Edit() && o.outMimeType == "image/jpeg" && rot in listOf(0, 1, 3, 6, 8)) {
         val d = f.readBytes()
         val n = channels(d)
         if (n == 1 || n == 3) return Page(d, o.outWidth, o.outHeight, n == 1, rot)
     }
-    var s = 1
-    while (maxOf(o.outWidth, o.outHeight) / s > 5000) s *= 2
-    var b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })!!
-    val x = ExifInterface(f.path)
-    val m = Matrix().apply {
-        if (x.isFlipped) postScale(-1f, 1f)
-        postRotate(x.rotationDegrees.toFloat())
-    }
-    b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
-    val flat = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
-    Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(b, 0f, 0f, null) }
-    val bytes = ByteArrayOutputStream().also { flat.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-    return Page(bytes.toByteArray(), flat.width, flat.height, false, 1)
+    val out = render(load(f, 3000), edit)
+    val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    return Page(bytes.toByteArray(), out.width, out.height, false, 1)
 }
 
 /* PDF mínimo: cada JPEG entra tal cual, sin recomprimir. */
