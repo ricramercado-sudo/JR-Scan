@@ -204,9 +204,11 @@ fun Editor(file: File, onApplyAll: (Int) -> Unit, close: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var active by remember { mutableStateOf(-1) }
     val base by produceState<Bitmap?>(null) { value = withContext(Dispatchers.IO) { runCatching { load(file, 1400) }.getOrNull() } }
-    val shown by produceState<Bitmap?>(null, base, e, tab) {
+    // Al recortar, mover una esquina no debe recargar la imagen: eso cortaba el arrastre.
+    val look = if (tab == 0) Edit(turns = e.turns) else e
+    val shown by produceState<Bitmap?>(null, base, look, tab) {
         val b = base ?: return@produceState
-        value = withContext(Dispatchers.Default) { if (tab == 0) turn(b, e.turns) else render(b, e) }
+        value = withContext(Dispatchers.Default) { if (tab == 0) turn(b, look.turns) else render(b, look) }
     }
     BackHandler { close() }
 
