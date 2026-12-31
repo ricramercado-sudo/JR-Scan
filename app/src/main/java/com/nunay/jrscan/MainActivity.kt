@@ -75,6 +75,10 @@ fun App() {
     var newName by remember { mutableStateOf(TextFieldValue("")) }
     var clearDocs by remember { mutableStateOf(false) }
     var newVersion by remember { mutableStateOf(false) }
+    var quality by remember { mutableStateOf(1) }
+    var saved by remember { mutableStateOf<Saved?>(null) }
+    var savedName by remember { mutableStateOf("") }
+    var changing by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<File?>(null) }
     var version by remember { mutableStateOf(0) }
@@ -117,6 +121,18 @@ fun App() {
     }
 
     LaunchedEffect(Unit) { newVersion = withContext(Dispatchers.IO) { hasUpdate(c) } }
+
+    fun createPdf(title: String) {
+        busy = "Creando PDF"
+        scope.launch {
+            val list = pages
+            val old = saved
+            val result = withContext(Dispatchers.IO) { savePdf(c, list, title, quality, old) { busy = "Creando PDF: $it de ${list.size}" } }
+            busy = null
+            if (result != null) { saved = result; savedName = title; docs = loadDocs(c) }
+            else toast(if (old == null) "No se pudo crear el PDF. Tus páginas siguen aquí." else "No se pudo cambiar la calidad")
+        }
+    }
 
     val open = editing
     if (open != null) {
@@ -235,18 +251,38 @@ fun App() {
 
     fun clean(s: String) = s.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
     name?.let { n ->
-        NameDialog("Nombre del PDF", n, { name = it }, { name = null }) {
+        NameDialog("Nombre del PDF", n, { name = it }, { name = null }, { QualityPicker(quality) { quality = it } }) {
             val title = clean(n.text).ifEmpty { "JRScan" }
             name = null
-            busy = "Creando PDF"
-            scope.launch {
-                val list = pages
-                val ok = withContext(Dispatchers.IO) { savePdf(c, list, title) { busy = "Creando PDF: $it de ${list.size}" } }
-                busy = null
-                if (ok) { update(emptyList()); tray = false; docs = loadDocs(c); toast("Guardado en Documents/JRScan") }
-                else toast("No se pudo crear el PDF. Tus páginas siguen aquí.")
-            }
+            createPdf(title)
         }
+    }
+    saved?.let { s ->
+        if (busy == null && !changing) AlertDialog(
+            onDismissRequest = {},
+            title = { Text("PDF creado · " + sizeText(s.bytes)) },
+            text = { Text("Revísalo antes de tocar Listo. Guardado en Documents/JRScan.") },
+            confirmButton = {
+                Button({ saved = null; update(emptyList()); tray = false }) { Text("Listo") }
+            },
+            dismissButton = {
+                Row {
+                    SoftText({
+                        try {
+                            c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(s.uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        } catch (_: Exception) { toast("No hay una app para abrir PDF") }
+                    }) { Text("Ver") }
+                    SoftText({ changing = true }) { Text("Cambiar calidad") }
+                }
+            }
+        )
+        if (changing) AlertDialog(
+            onDismissRequest = { changing = false },
+            title = { Text("Cambiar calidad") },
+            text = { QualityPicker(quality) { quality = it } },
+            confirmButton = { Button({ changing = false; createPdf(savedName) }) { Text("Aplicar") } },
+            dismissButton = { SoftText({ changing = false }) { Text("Cancelar") } }
+        )
     }
     toRename?.let { d ->
         NameDialog("Cambiar nombre", newName, { newName = it }, { toRename = null }) {
@@ -296,12 +332,13 @@ fun Confirm(title: String, close: () -> Unit, detail: String? = null, ok: String
 
 /* Ventana para escribir un nombre, con el texto seleccionado y una X para borrarlo. */
 @Composable
-fun NameDialog(title: String, value: TextFieldValue, change: (TextFieldValue) -> Unit, close: () -> Unit, save: () -> Unit) = AlertDialog(
+fun NameDialog(title: String, value: TextFieldValue, change: (TextFieldValue) -> Unit, close: () -> Unit, extra: @Composable () -> Unit = {}, save: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text(title) },
     text = {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
+        Column {
         OutlinedTextField(
             value, change, Modifier.focusRequester(focus), singleLine = true,
             trailingIcon = {
@@ -310,10 +347,25 @@ fun NameDialog(title: String, value: TextFieldValue, change: (TextFieldValue) ->
                 }
             }
         )
+        extra()
+        }
     },
     confirmButton = { Button(save) { Text("Guardar") } },
     dismissButton = { SoftText(close) { Text("Cancelar") } }
 )
+
+fun sizeText(bytes: Long): String =
+    if (bytes < 1_000_000) "${maxOf(bytes / 1000, 1)} KB" else String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QualityPicker(selected: Int, pick: (Int) -> Unit) = Column(Modifier.padding(top = 12.dp)) {
+    Text("Calidad", fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Ligera", "Media", "Alta").forEachIndexed { i, t -> FilterChip(selected == i, { pick(i) }, { Text(t) }) }
+    }
+    Text(listOf("Para enviar por WhatsApp o correo", "Texto nítido y peso moderado", "Máximo detalle, archivo pesado")[selected], fontSize = 12.sp, color = Color.Gray)
+}
 
 /* Mascota: flota, parpadea, escanea y salta al tocarla. */
 @Composable

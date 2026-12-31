@@ -64,23 +64,35 @@ private fun channels(d: ByteArray): Int {
 
 private class Page(val jpg: ByteArray, val w: Int, val h: Int, val gray: Boolean, val rot: Int)
 
-private fun prepare(f: File): Page {
+/* Calidad del PDF: 0 Ligera, 1 Media, 2 Alta (sin reducir). Los originales no se tocan. */
+const val HIGH = 2
+private val SIDE = intArrayOf(1500, 2000)
+private val JPEG_QUALITY = intArrayOf(65, 75, 92)
+private val SMALL = longArrayOf(200_000L, 450_000L)
+
+private fun prepare(f: File, quality: Int): Page {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
     val rot = orientation(f)
     val edit = readEdit(f)
-    if (edit == Edit() && o.outMimeType == "image/jpeg" && rot in listOf(0, 1, 3, 6, 8)) {
+    // Si la foto ya es pequeña se copia tal cual: recomprimirla solo le quitaría nitidez.
+    val asIs = quality == HIGH || (maxOf(o.outWidth, o.outHeight) <= SIDE[quality] && f.length() <= SMALL[quality])
+    if (asIs && edit == Edit() && o.outMimeType == "image/jpeg" && rot in listOf(0, 1, 3, 6, 8)) {
         val d = f.readBytes()
         val n = channels(d)
         if (n == 1 || n == 3) return Page(d, o.outWidth, o.outHeight, n == 1, rot)
     }
-    val out = render(load(f, 3000), edit)
-    val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    var out = render(load(f, 3000), edit)
+    if (quality != HIGH) {
+        val k = SIDE[quality].toFloat() / maxOf(out.width, out.height)
+        if (k < 1f) out = Bitmap.createScaledBitmap(out, (out.width * k).toInt().coerceAtLeast(1), (out.height * k).toInt().coerceAtLeast(1), true)
+    }
+    val bytes = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY[quality], it) }
     return Page(bytes.toByteArray(), out.width, out.height, false, 1)
 }
 
 /* PDF mínimo: cada JPEG entra tal cual, sin recomprimir. */
-private fun writePdf(pages: List<File>, out: OutputStream, progress: (Int) -> Unit) {
+private fun writePdf(pages: List<File>, quality: Int, out: OutputStream, progress: (Int) -> Unit) {
     var pos = 0L
     val offsets = TreeMap<Int, Long>()
     fun put(b: ByteArray) { out.write(b); pos += b.size }
@@ -95,7 +107,7 @@ private fun writePdf(pages: List<File>, out: OutputStream, progress: (Int) -> Un
     obj(1, "<< /Type /Catalog /Pages 2 0 R >>")
     obj(2, "<< /Type /Pages /Count ${pages.size} /Kids [${pages.indices.joinToString(" ") { "${3 + it * 3} 0 R" }}] >>")
     pages.forEachIndexed { i, f ->
-        val p = prepare(f)
+        val p = prepare(f, quality)
         val turned = p.rot == 6 || p.rot == 8
         val w = 595
         val h = if (turned) 595L * p.w / p.h else 595L * p.h / p.w
@@ -120,30 +132,38 @@ private fun writePdf(pages: List<File>, out: OutputStream, progress: (Int) -> Un
 
 private fun legacyDir() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "JRScan")
 
-fun savePdf(c: Context, pages: List<File>, name: String, progress: (Int) -> Unit): Boolean {
+class Saved(val uri: Uri, val file: File?, val bytes: Long)
+
+/* Con "old" reemplaza ese PDF en vez de crear otro. Devuelve null si falla. */
+fun savePdf(c: Context, pages: List<File>, name: String, quality: Int, old: Saved?, progress: (Int) -> Unit): Saved? {
     val tmp = File(c.cacheDir, "tmp.pdf")
-    var dest: Uri? = null
+    var created: Uri? = null
     return try {
-        tmp.outputStream().buffered().use { writePdf(pages, it, progress) }
+        tmp.outputStream().buffered().use { writePdf(pages, quality, it, progress) }
+        val size = tmp.length()
         if (Build.VERSION.SDK_INT >= 29) {
-            val v = ContentValues().apply {
+            val dest = old?.uri ?: c.contentResolver.insert(MediaStore.Files.getContentUri("external"), ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.pdf")
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/JRScan")
-            }
-            dest = c.contentResolver.insert(MediaStore.Files.getContentUri("external"), v)!!
-            c.contentResolver.openOutputStream(dest!!)!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            })!!.also { created = it }
+            c.contentResolver.openOutputStream(dest, "wt")!!.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            Saved(dest, null, size)
         } else {
-            val d = legacyDir().apply { mkdirs() }
-            var f = File(d, "$name.pdf")
-            var i = 1
-            while (f.exists()) f = File(d, "$name (${i++}).pdf")
-            tmp.copyTo(f)
+            var f = old?.file
+            if (f == null) {
+                val d = legacyDir().apply { mkdirs() }
+                f = File(d, "$name.pdf")
+                var i = 1
+                while (f!!.exists()) f = File(d, "$name (${i++}).pdf")
+            }
+            val dest: File = f!!
+            tmp.copyTo(dest, overwrite = true)
+            Saved(FileProvider.getUriForFile(c, "${c.packageName}.files", dest), dest, size)
         }
-        true
     } catch (_: Throwable) {
-        dest?.let { c.contentResolver.delete(it, null, null) }
-        false
+        created?.let { c.contentResolver.delete(it, null, null) }
+        null
     } finally { tmp.delete() }
 }
 
