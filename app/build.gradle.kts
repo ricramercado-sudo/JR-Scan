@@ -11,8 +11,8 @@ android {
         applicationId = "com.nunay.jrscan"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.2"
     }
 
     buildTypes {
@@ -44,6 +44,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-text-google-fonts:1.6.8")
-    // Motor oficial Google ML Kit Document Scanner (detección automática de bordes y perspectiva)
+    // Motor oficial Google ML Kit Document Scanner
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
 }
