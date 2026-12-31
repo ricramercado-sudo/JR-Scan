@@ -82,7 +82,7 @@ fun CameraScreen(pages: List<File>, onPhoto: (File) -> Unit, close: () -> Unit) 
 
     val white = ButtonDefaults.textButtonColors(contentColor = Color.White)
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(close, colors = white) { Text("✕") }
             Spacer(Modifier.weight(1f))
             TextButton({
@@ -103,7 +103,7 @@ fun CameraScreen(pages: List<File>, onPhoto: (File) -> Unit, close: () -> Unit) 
             factory = { ctx -> PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; controller = camara } },
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
-        Box(Modifier.fillMaxWidth().padding(20.dp).height(76.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).height(76.dp)) {
             Box(
                 Modifier.align(Alignment.CenterStart).size(56.dp).clip(RoundedCornerShape(12.dp))
                     .background(Color.DarkGray).clickable(enabled = pages.isNotEmpty()) { close() },

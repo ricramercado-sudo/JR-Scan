@@ -3,6 +3,7 @@ package com.nunay.jrscan
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -70,6 +71,10 @@ fun App() {
     var name by remember { mutableStateOf<TextFieldValue?>(null) }
     var camera by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Doc?>(null) }
+    var toRename by remember { mutableStateOf<Doc?>(null) }
+    var newName by remember { mutableStateOf(TextFieldValue("")) }
+    var clearDocs by remember { mutableStateOf(false) }
+    var newVersion by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<File?>(null) }
     var version by remember { mutableStateOf(0) }
@@ -110,6 +115,8 @@ fun App() {
             permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         else suggestName()
     }
+
+    LaunchedEffect(Unit) { newVersion = withContext(Dispatchers.IO) { hasUpdate(c) } }
 
     val open = editing
     if (open != null) {
@@ -158,7 +165,7 @@ fun App() {
                 }
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftOutline({ openCamera() }, Modifier.weight(1f).height(52.dp)) { Text("Cámara") }
+                SoftOutline({ openCamera() }, Modifier.weight(1f).height(52.dp)) { Text("Escanear") }
                 SoftOutline({ picker.launch("image/*") }, Modifier.weight(1f).height(52.dp)) { Text("Importar") }
             }
             Button({ askName() }, Modifier.padding(top = 8.dp).fillMaxWidth().height(52.dp)) { Text("Crear PDF") }
@@ -177,7 +184,7 @@ fun App() {
                     }
                     Button({ openCamera() }, Modifier.padding(top = 20.dp).width(248.dp).height(52.dp)) {
                         Image(painterResource(R.drawable.ic_scan), null, Modifier.size(20.dp))
-                        Text("  Escanear con cámara")
+                        Text("  Escanear")
                     }
                     SoftOutline({ picker.launch("image/*") }, Modifier.padding(top = 10.dp).width(248.dp).height(52.dp)) {
                         Text("Importar imágenes")
@@ -185,7 +192,12 @@ fun App() {
                     if (pages.isNotEmpty()) SoftText({ tray = true }) { Text("Continuar lote (${pages.size} páginas)") }
                 }
             }
-            if (docs.isNotEmpty()) item { Text("Escaneos recientes", Modifier.fillMaxWidth().padding(top = 16.dp), fontWeight = FontWeight.SemiBold) }
+            if (docs.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Escaneos recientes", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    SoftText({ clearDocs = true }) { Text("Limpiar historial") }
+                }
+            }
             items(docs, key = { it.uri.toString() }) { d ->
                 fun send(action: String) = try {
                     val i = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -203,45 +215,64 @@ fun App() {
                         Text(d.date, fontSize = 12.sp, color = Color.Gray)
                     }
                     IconButton({ send(Intent.ACTION_SEND) }) { Image(painterResource(R.drawable.ic_share), "Compartir", Modifier.size(22.dp)) }
-                    IconButton({ toDelete = d }) { Image(painterResource(R.drawable.ic_delete), "Eliminar", Modifier.size(22.dp)) }
+                    Box {
+                        var menu by remember { mutableStateOf(false) }
+                        IconButton({ menu = true }) { Text("⋮", fontSize = 22.sp) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Renombrar") }, {
+                                menu = false
+                                val t = d.name.removeSuffix(".pdf")
+                                newName = TextFieldValue(t, TextRange(0, t.length))
+                                toRename = d
+                            })
+                            DropdownMenuItem({ Text("Eliminar") }, { menu = false; toDelete = d })
+                        }
+                    }
                 }
             }
         }
     }
 
+    fun clean(s: String) = s.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
     name?.let { n ->
-        AlertDialog(
-            onDismissRequest = { name = null },
-            title = { Text("Nombre del PDF") },
-            text = {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                OutlinedTextField(
-                    n, { name = it }, Modifier.focusRequester(focus), singleLine = true,
-                    trailingIcon = {
-                        if (n.text.isNotEmpty()) IconButton({ name = TextFieldValue("") }) {
-                            Icon(painterResource(R.drawable.ic_close), "Borrar nombre", Modifier.size(18.dp), tint = Ink)
-                        }
-                    }
-                )
-            },
-            confirmButton = {
-                Button({
-                    val clean = n.text.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "JRScan" }
-                    name = null
-                    busy = "Creando PDF"
-                    scope.launch {
-                        val list = pages
-                        val ok = withContext(Dispatchers.IO) { savePdf(c, list, clean) { busy = "Creando PDF: $it de ${list.size}" } }
-                        busy = null
-                        if (ok) { update(emptyList()); tray = false; docs = loadDocs(c); toast("Guardado en Documents/JRScan") }
-                        else toast("No se pudo crear el PDF. Tus páginas siguen aquí.")
-                    }
-                }) { Text("Guardar") }
-            },
-            dismissButton = { SoftText({ name = null }) { Text("Cancelar") } }
-        )
+        NameDialog("Nombre del PDF", n, { name = it }, { name = null }) {
+            val title = clean(n.text).ifEmpty { "JRScan" }
+            name = null
+            busy = "Creando PDF"
+            scope.launch {
+                val list = pages
+                val ok = withContext(Dispatchers.IO) { savePdf(c, list, title) { busy = "Creando PDF: $it de ${list.size}" } }
+                busy = null
+                if (ok) { update(emptyList()); tray = false; docs = loadDocs(c); toast("Guardado en Documents/JRScan") }
+                else toast("No se pudo crear el PDF. Tus páginas siguen aquí.")
+            }
+        }
     }
+    toRename?.let { d ->
+        NameDialog("Cambiar nombre", newName, { newName = it }, { toRename = null }) {
+            val title = clean(newName.text)
+            toRename = null
+            if (title.isNotEmpty() && title != d.name.removeSuffix(".pdf")) {
+                if (renameDoc(c, d, title)) docs = loadDocs(c) else toast("No se pudo cambiar el nombre")
+            }
+        }
+    }
+    if (clearDocs) Confirm("¿Limpiar historial?", { clearDocs = false }, "Tus PDF seguirán guardados en Documents/JRScan.", "Sí, limpiar") {
+        clearHistory(c, docs); docs = loadDocs(c)
+    }
+    if (newVersion) AlertDialog(
+        onDismissRequest = { newVersion = false },
+        title = { Text("¡Hay una nueva versión de JR Scan!") },
+        text = { Text("Se descargará en tu navegador. Instálala encima para conservar tus archivos.") },
+        confirmButton = {
+            Button({
+                newVersion = false
+                try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL))) }
+                catch (_: Exception) { toast("No se pudo abrir el navegador") }
+            }) { Text("Actualizar") }
+        },
+        dismissButton = { SoftText({ newVersion = false }) { Text("Más tarde") } }
+    )
     toDelete?.let { d ->
         Confirm("¿Eliminar ${d.name}?", { toDelete = null }) { deleteDoc(c, d); docs = loadDocs(c) }
     }
@@ -255,10 +286,32 @@ fun App() {
 }
 
 @Composable
-fun Confirm(title: String, close: () -> Unit, yes: () -> Unit) = AlertDialog(
+fun Confirm(title: String, close: () -> Unit, detail: String? = null, ok: String = "Sí, quitar", yes: () -> Unit) = AlertDialog(
     onDismissRequest = close,
     title = { Text(title) },
-    confirmButton = { SoftText({ yes(); close() }) { Text("Sí, quitar") } },
+    text = detail?.let { { Text(it) } },
+    confirmButton = { SoftText({ yes(); close() }) { Text(ok) } },
+    dismissButton = { SoftText(close) { Text("Cancelar") } }
+)
+
+/* Ventana para escribir un nombre, con el texto seleccionado y una X para borrarlo. */
+@Composable
+fun NameDialog(title: String, value: TextFieldValue, change: (TextFieldValue) -> Unit, close: () -> Unit, save: () -> Unit) = AlertDialog(
+    onDismissRequest = close,
+    title = { Text(title) },
+    text = {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        OutlinedTextField(
+            value, change, Modifier.focusRequester(focus), singleLine = true,
+            trailingIcon = {
+                if (value.text.isNotEmpty()) IconButton({ change(TextFieldValue("")) }) {
+                    Icon(painterResource(R.drawable.ic_close), "Borrar nombre", Modifier.size(18.dp), tint = Ink)
+                }
+            }
+        )
+    },
+    confirmButton = { Button(save) { Text("Guardar") } },
     dismissButton = { SoftText(close) { Text("Cancelar") } }
 )
 

@@ -147,7 +147,31 @@ fun savePdf(c: Context, pages: List<File>, name: String, progress: (Int) -> Unit
     } finally { tmp.delete() }
 }
 
-fun loadDocs(c: Context): List<Doc> = try {
+private fun prefs(c: Context) = c.getSharedPreferences("historial", Context.MODE_PRIVATE)
+private fun key(d: Doc) = "${d.uri}|${d.date}"
+private fun hidden(c: Context): Set<String> = prefs(c).getStringSet("ocultos", emptySet()) ?: emptySet()
+
+fun clearHistory(c: Context, docs: List<Doc>) {
+    prefs(c).edit().putStringSet("ocultos", hidden(c) + docs.map { key(it) }).apply()
+}
+
+fun loadDocs(c: Context): List<Doc> {
+    val out = hidden(c)
+    return allDocs(c).filter { key(it) !in out }
+}
+
+/* Cambia el nombre del PDF; false si ya existe o el sistema no lo permite. */
+fun renameDoc(c: Context, d: Doc, name: String): Boolean = try {
+    if (d.file != null) {
+        val to = File(d.file.parentFile, "$name.pdf")
+        !to.exists() && d.file.renameTo(to)
+    } else {
+        val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.pdf") }
+        c.contentResolver.update(d.uri, v, null, null) > 0
+    }
+} catch (_: Exception) { false }
+
+private fun allDocs(c: Context): List<Doc> = try {
     val fmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
     if (Build.VERSION.SDK_INT >= 29) {
         val col = MediaStore.Files.getContentUri("external")
