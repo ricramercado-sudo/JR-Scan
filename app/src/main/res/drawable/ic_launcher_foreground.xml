@@ -1,22 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Escáner minimalista estilo ICONO APP.svg -->
+    android:viewportWidth="500"
+    android:viewportHeight="500">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M28,53 L64,31 C67,29.2 71,30.2 72.5,33.2 L29.5,58 C27.2,57 26.2,54.5 28,53 Z" />
+        android:pathData="M372.17,118.31,93.28,290.24a39.29,39.29,0,0,1-4.91-26.62,38,38,0,0,1,10.76-20.31L326.64,101.18a40.92,40.92,0,0,1,29.09,2.42A42.1,42.1,0,0,1,372.17,118.31Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,57 L71,57 L74,61 L31,61 Z" />
+        android:pathData="M389.17,267.48 L408.29,291.1 L121.05,291.1 L153.06,267.48 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M29,63 L79,63 L79,71 C79,74.3 76.3,77 73,77 L35,77 C31.7,77 29,74.3 29,71 Z" />
-    <path
-        android:fillColor="#7C3AED"
-        android:pathData="M61,68.5 L66,68.5 C67.1,68.5 68,69.4 68,70.5 C68,71.6 67.1,72.5 66,72.5 L61,72.5 C59.9,72.5 59,71.6 59,70.5 C59,69.4 59.9,68.5 61,68.5 Z" />
-    <path
-        android:fillColor="#7C3AED"
-        android:pathData="M73,70.5 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+        android:pathData="M412.22,305.61v33.82c0,20.86-16.23,37.77-36.26,37.77H131.44c-20,0-36.26-16.91-36.26-37.77V305.61ZM361.94,353a12,12,0,1,0-11.5-12A11.75,11.75,0,0,0,361.94,353Zm-67.23-1.34H320.6a11.32,11.32,0,0,0,0-22.62H294.71a11.32,11.32,0,0,0,0,22.62Z" />
 </vector>

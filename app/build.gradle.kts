@@ -11,8 +11,8 @@ android {
         applicationId = "com.nunay.jrscan"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "1.1"
     }
 
     buildTypes {
@@ -43,9 +43,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    // Tipografía Inter desde Google Fonts (sin inflar el APK)
     implementation("androidx.compose.ui:ui-text-google-fonts:1.6.8")
-    // Sin material-icons-extended para reducir ~10 MB del APK
-    // CameraX no es estrictamente necesario si usamos TakePicture / PickMultipleVisualMedia nativos,
-    // pero dejamos la app ultra liviana usando el selector y cámara del sistema + nuestro editor propio rápido.
+    // Motor oficial Google ML Kit Document Scanner (detección automática de bordes y perspectiva)
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
 }
